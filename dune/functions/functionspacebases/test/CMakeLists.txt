@@ -17,6 +17,8 @@ dune_add_test(SOURCES containerdescriptortest.cc LABELS quick)
 
 dune_add_test(SOURCES cubichermitetest.cc LABELS quick)
 
+dune_add_test(SOURCES faceorientationstest.cc LABELS quick)
+
 dune_add_test(SOURCES morleytest.cc LABELS quick)
 
 dune_add_test(SOURCES globalvaluedlfetest.cc LABELS quick)

@@ -49,7 +49,7 @@ namespace Experimental {
  *
  * The FaceOrientations class provides the orientation of all faces
  * of a grid element in 2d and 3d relative to their canonical orientation
- * provided by the respective ReferenceElement.
+ * provided by the respective \ref ReferenceElement.
  *
  * Since 0d-faces (a.k.a. vertices) only have a single orientation this is only
  * relevant for 1d-faces (edges) and 2d faces (triangles and quadrilaterals).
@@ -62,11 +62,11 @@ namespace Experimental {
  * The internal encoding of a face orientation describes how its _global orientation_
  * can be mapped to its _local orientation_. These two orientations are defined as follows:
  *
- * * The `ReferenceElement` of a grid element provides a _canonical local orientation_
- *   for each face which is induced by the order of the face vertices in the `ReferenceElement`.
+ * * The \ref ReferenceElement of a grid element provides a _canonical local orientation_
+ *   for each face which is induced by the order of the face vertices in the \ref ReferenceElement.
  *   This orientation associates zero-based consecutive local indices to the vertices of
  *   a face. Since the local orientation depends on the mapping of the element to the
- *   `ReferenceElement`, the same face may have different local orientations when viewed
+ *   \ref ReferenceElement, the same face may have different local orientations when viewed
  *   from different adjacent grid elements.
  *
  * * Given a set of globally unique vertex indices or ids, we can also associate a
@@ -75,7 +75,8 @@ namespace Experimental {
  *   vertices within the face (one for an edge, two for a 2d-face) we again select
  *   the one with the smallest global id and denote it by \f$P_1\f$. Then there is a unique
  *   automorphisms of the face that maps the edge \f$(P_0,P_1)\f$ to the edge with local
- *   vertex indices 0 and 1. We identify this automorphism with the face orientation.
+ *   vertex indices 0 and 1 in the \ref ReferenceElement.
+ *   We identify this automorphism with the face orientation.
  *
  * **Binary encoding of all face orientations**
  *
@@ -89,7 +90,7 @@ namespace Experimental {
  * Since we have at most 12 edges and 6 2d-faces for elements up to dimension 3
  * we can use a bitfield with 36 bits as underlying storage.
  * The 12 lowest order bits encode the 1d-face orientations. These are followed
- * by 6 block with 4 bits for the 2d-faces.
+ * by 6 blocks of 4 bits for the 2d-faces.
  *
  * * For a 1d-face (edge) the bit is unset if local and global
  *   orientation coincide and set if the edge needs to be flipped.
@@ -119,26 +120,26 @@ namespace Experimental {
  *
  * The following tables depict all possible face orientations for triangle or
  * quadrilateral 2d-faces. Vertices and edges of the face are both enumerated
- * according to the `ReferenceElement`.
+ * according to the \ref ReferenceElement.
  * The global vertex ids are for simplicity denoted as 0,1,2,3 while any selection
  * of pairwise different less-than comparable ids can be used.
  * The primary edge is the one that induces the global orientations, i.e., connecting
  * the vertex with smallest id to its neighbors with smallest id. The edge orientations
  * in the table indicate if the (globally oriented) edge of the face is flipped
- * with respect to the `ReferenceElement`.
+ * with respect to the \ref ReferenceElement.
  *
  * **Triangle orientations**
  *
- * | Global vertex ids              | edge orientations | primary edge | rotations | reflection  | automorphism  | is quadrilateral  | bit-encoding  | index |
- * |--------------------------------|-------------------|--------------|-----------|-------------|---------------|-------------------|---------------|-------|
- * | 0,1,2                          | 0,0,0             | 0->1         | 0         | no          | \f$s^0 r^0\f$ | no                | 0000          | 0     |
- * | 1,2,0                          | 0,1,1             | 2->0         | 1         | no          | \f$s^0 r^1\f$ | no                | 0001          | 1     |
- * | 2,0,1                          | 1,1,0             | 1->0         | 2         | no          | \f$s^0 r^2\f$ | no                | 0010          | 2     |
- * | unused                         |                   |              | 3         | no          | \f$s^0 r^3\f$ | no                | 0011          | 3     |
- * | 0,2,1                          | 0,0,1             | 0->2         | 0         | yes         | \f$s^1 r^0\f$ | no                | 0100          | 4     |
- * | 2,1,0                          | 1,1,1             | 2->1         | 1         | yes         | \f$s^1 r^1\f$ | no                | 0101          | 5     |
- * | 1,0,2                          | 1,0,0             | 1->0         | 2         | yes         | \f$s^1 r^2\f$ | no                | 0110          | 6     |
- * | unused                         |                   |              | 3         | yes         | \f$s^1 r^3\f$ | no                | 0111          | 7     |
+ * | Global vertex ids | edge orientations | primary edge | rotations | reflection | automorphism            | is quadrilateral | bit-encoding | index |
+ * |-------------------|-------------------|--------------|-----------|------------|-------------------------|------------------|--------------|-------|
+ * | 0,1,2             | 0,0,0             | 0->1         | 0         | no         | \f$s^0 r^0\f$           | no               | 0000         | 0     |
+ * | 1,2,0             | 0,1,1             | 2->0         | 1         | no         | \f$s^0 r^1\f$           | no               | 0001         | 1     |
+ * | 2,0,1             | 1,1,0             | 1->0         | 2         | no         | \f$s^0 r^2\f$           | no               | 0010         | 2     |
+ * | unused            |                   |              | 3         | no         | \f$s^0 r^3 = s^0 r^0\f$ | no               | 0011         | 3     |
+ * | 0,2,1             | 0,0,1             | 0->2         | 0         | yes        | \f$s^1 r^0\f$           | no               | 0100         | 4     |
+ * | 2,1,0             | 1,1,1             | 2->1         | 1         | yes        | \f$s^1 r^1\f$           | no               | 0101         | 5     |
+ * | 1,0,2             | 1,0,0             | 1->0         | 2         | yes        | \f$s^1 r^2\f$           | no               | 0110         | 6     |
+ * | unused            |                   |              | 3         | yes        | \f$s^1 r^3 = s^1 r^0\f$ | no               | 0111         | 7     |
  *
  * Notice that using 4 bits is redundant for a triangle since only 0,1, or 2 rotations
  * are relevant leading to the unused indices 3 and 7. Similarly only six combinations
@@ -146,32 +147,32 @@ namespace Experimental {
  *
  * **Quadrilateral orientations**
  *
- * | Global vertex ids              | edge orientations | primary edge | rotations | reflection  | automorphism  | is quadrilateral  | bit-encoding  | index |
- * |--------------------------------|-------------------|--------------|-----------|-------------|---------------|-------------------|---------------|-------|
- * | 0,1,2,3                        | 0,0,0,0           | 0->1         | 0         | no          | \f$s^0 r^0\f$ | yes               | 1000          | 8     |
- * | 0,1,3,2                        | 0,0,0,1           | ^            | ^         | ^           | ^             | ^                 | ^             | ^     |
- * | 0,2,3,1                        | 0,1,0,1           | ^            | ^         | ^           | ^             | ^                 | ^             | ^     |
- * | 1,2,0,3                        | 1,0,0,0           | 2->0         | 1         | no          | \f$s^0 r^1\f$ | yes               | 1001          | 9     |
- * | 1,3,0,2                        | 1,1,0,0           | ^            | ^         | ^           | ^             | ^                 | ^             | ^     |
- * | 2,1,0,3                        | 1,0,1,0           | ^            | ^         | ^           | ^             | ^                 | ^             | ^     |
- * | 2,3,1,0                        | 1,1,0,1           | 3->2         | 2         | no          | \f$s^0 r^2\f$ | yes               | 1010          | 10    |
- * | 3,2,1,0                        | 1,1,1,1           | ^            | ^         | ^           | ^             | ^                 | ^             | ^     |
- * | 1,3,2,0                        | 0,1,0,1           | ^            | ^         | ^           | ^             | ^                 | ^             | ^     |
- * | 2,0,3,1                        | 0,0,1,1           | 1->3         | 3         | no          | \f$s^0 r^3\f$ | yes               | 1011          | 11    |
- * | 3,0,2,1                        | 1,0,1,1           | ^            | ^         | ^           | ^             | ^                 | ^             | ^     |
- * | 3,0,1,2                        | 1,0,1,0           | ^            | ^         | ^           | ^             | ^                 | ^             | ^     |
- * | 0,2,1,3                        | 0,0,0,0           | 0->2         | 0         | yes         | \f$s^1 r^0\f$ | yes               | 1100          | 12    |
- * | 0,3,1,2                        | 0,1,0,0           | ^            | ^         | ^           | ^             | ^                 | ^             | ^     |
- * | 0,3,2,1                        | 0,1,0,1           | ^            | ^         | ^           | ^             | ^                 | ^             | ^     |
- * | 2,3,0,1                        | 1,1,0,0           | 2->3         | 1         | yes         | \f$s^1 r^1\f$ | yes               | 1101          | 13    |
- * | 3,2,0,1                        | 1,1,1,0           | ^            | ^         | ^           | ^             | ^                 | ^             | ^     |
- * | 3,1,0,2                        | 1,0,1,0           | ^            | ^         | ^           | ^             | ^                 | ^             | ^     |
- * | 2,1,3,0                        | 0,1,1,1           | 3->1         | 2         | yes         | \f$s^1 r^2\f$ | yes               | 1110          | 14    |
- * | 3,1,2,0                        | 1,1,1,1           | ^            | ^         | ^           | ^             | ^                 | ^             | ^     |
- * | 1,2,3,0                        | 0,1,0,1           | ^            | ^         | ^           | ^             | ^                 | ^             | ^     |
- * | 1,0,2,3                        | 0,0,1,0           | 1->0         | 3         | yes         | \f$s^1 r^3\f$ | yes               | 1111          | 15    |
- * | 1,0,3,2                        | 0,0,1,1           | ^            | ^         | ^           | ^             | ^                 | ^             | ^     |
- * | 2,0,1,3                        | 1,0,1,0           | ^            | ^         | ^           | ^             | ^                 | ^             | ^     |
+ * | Global vertex ids | edge orientations | primary edge | rotations | reflection | automorphism  | is quadrilateral | bit-encoding | index |
+ * |-------------------|-------------------|--------------|-----------|------------|---------------|------------------|--------------|-------|
+ * | 0,1,2,3           | 0,0,0,0           | 0->1         | 0         | no         | \f$s^0 r^0\f$ | yes              | 1000         | 8     |
+ * | 0,1,3,2           | 0,0,0,1           | ^            | ^         | ^          | ^             | ^                | ^            | ^     |
+ * | 0,2,3,1           | 0,1,0,1           | ^            | ^         | ^          | ^             | ^                | ^            | ^     |
+ * | 1,2,0,3           | 1,0,0,0           | 2->0         | 1         | no         | \f$s^0 r^1\f$ | yes              | 1001         | 9     |
+ * | 1,3,0,2           | 1,1,0,0           | ^            | ^         | ^          | ^             | ^                | ^            | ^     |
+ * | 2,1,0,3           | 1,0,1,0           | ^            | ^         | ^          | ^             | ^                | ^            | ^     |
+ * | 2,3,1,0           | 1,1,0,1           | 3->2         | 2         | no         | \f$s^0 r^2\f$ | yes              | 1010         | 10    |
+ * | 3,2,1,0           | 1,1,1,1           | ^            | ^         | ^          | ^             | ^                | ^            | ^     |
+ * | 1,3,2,0           | 0,1,0,1           | ^            | ^         | ^          | ^             | ^                | ^            | ^     |
+ * | 2,0,3,1           | 0,0,1,1           | 1->3         | 3         | no         | \f$s^0 r^3\f$ | yes              | 1011         | 11    |
+ * | 3,0,2,1           | 1,0,1,1           | ^            | ^         | ^          | ^             | ^                | ^            | ^     |
+ * | 3,0,1,2           | 1,0,1,0           | ^            | ^         | ^          | ^             | ^                | ^            | ^     |
+ * | 0,2,1,3           | 0,0,0,0           | 0->2         | 0         | yes        | \f$s^1 r^0\f$ | yes              | 1100         | 12    |
+ * | 0,3,1,2           | 0,1,0,0           | ^            | ^         | ^          | ^             | ^                | ^            | ^     |
+ * | 0,3,2,1           | 0,1,0,1           | ^            | ^         | ^          | ^             | ^                | ^            | ^     |
+ * | 2,3,0,1           | 1,1,0,0           | 2->3         | 1         | yes        | \f$s^1 r^1\f$ | yes              | 1101         | 13    |
+ * | 3,2,0,1           | 1,1,1,0           | ^            | ^         | ^          | ^             | ^                | ^            | ^     |
+ * | 3,1,0,2           | 1,0,1,0           | ^            | ^         | ^          | ^             | ^                | ^            | ^     |
+ * | 2,1,3,0           | 0,1,1,1           | 3->1         | 2         | yes        | \f$s^1 r^2\f$ | yes              | 1110         | 14    |
+ * | 3,1,2,0           | 1,1,1,1           | ^            | ^         | ^          | ^             | ^                | ^            | ^     |
+ * | 1,2,3,0           | 0,1,0,1           | ^            | ^         | ^          | ^             | ^                | ^            | ^     |
+ * | 1,0,2,3           | 0,0,1,0           | 1->0         | 3         | yes        | \f$s^1 r^3\f$ | yes              | 1111         | 15    |
+ * | 1,0,3,2           | 0,0,1,1           | ^            | ^         | ^          | ^             | ^                | ^            | ^     |
+ * | 2,0,1,3           | 1,0,1,0           | ^            | ^         | ^          | ^             | ^                | ^            | ^     |
  *
  * Notice that there are always three possible permutations of vertex ids for a
  * quadrilateral that lead to the same primary edge and thus the same orientation.

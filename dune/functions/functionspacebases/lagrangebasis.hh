@@ -458,6 +458,12 @@ public:
    *
    * The orientation will only be computed for sub-entities of the requested
    * codimensions. Codimensions larger than the grid dimension will be ignored.
+   *
+   * \note
+   * The entries of \p vertexIds will be accessed multiple times. If the ids
+   * are obtained from an `IndexSet` or `IdSet` of a grid, this is in general
+   * costly. In this case the ids should be cached before passing them to
+   * the constructor, such that `vertexIds[k]` is a cheap lookup.
    */
   template <class VertexIds, std::size_t... codims>
   FaceOrientations(const Dune::GeometryType& geometryType, const VertexIds& vertexIds, const Dune::index_constant<codims>&... codimensions)
@@ -469,32 +475,23 @@ public:
     // Check if 2d face orientations have to be computed
     constexpr bool handle2dFaces = (dim==3) and ((codims==(dim-2)) || ...);
 
-    // Get reference element
-    const auto& re = Dune::referenceElement<double,dim>(geometryType);
-
-    // Access and store vertex ids only once
-    using Index = std::decay_t<decltype(vertexIds[0])>;
-    auto cachedVertexIds = std::array<Index, Dune::power(2, dim)>{};
-    for(auto k : Dune::range(re.size(dim)))
-      cachedVertexIds[k] = vertexIds[k];
-
     if constexpr (dim==2)
     {
       if (geometryType.isTriangle())
-        data_ = setup<handle2dFaces, TriangleInfo>(cachedVertexIds);
+        data_ = setup<handle2dFaces, TriangleInfo>(vertexIds);
       else if (geometryType.isQuadrilateral())
-        data_ = setup<handle2dFaces, QuadrilateralInfo>(cachedVertexIds);
+        data_ = setup<handle2dFaces, QuadrilateralInfo>(vertexIds);
     }
     if constexpr (dim==3)
     {
       if (geometryType.isTetrahedron())
-        data_ = setup<handle2dFaces, TetrahedronInfo>(cachedVertexIds);
+        data_ = setup<handle2dFaces, TetrahedronInfo>(vertexIds);
       else if (geometryType.isHexahedron())
-        data_ = setup<handle2dFaces, HexahedronInfo>(cachedVertexIds);
+        data_ = setup<handle2dFaces, HexahedronInfo>(vertexIds);
       else if (geometryType.isPrism())
-        data_ = setup<handle2dFaces, PrismInfo>(cachedVertexIds);
+        data_ = setup<handle2dFaces, PrismInfo>(vertexIds);
       else if (geometryType.isPyramid())
-        data_ = setup<handle2dFaces, PyramidInfo>(cachedVertexIds);
+        data_ = setup<handle2dFaces, PyramidInfo>(vertexIds);
     }
   }
 
@@ -716,21 +713,30 @@ public:
   template <class Element>
   FaceOrientations<dim> computeFaceOrientations(const Element& element) const
   {
-    const auto& re = Dune::referenceElement<double,dim>(element.type());
-    auto vertexIds = Dune::transformedRangeView(re.subEntities(0,0,dim), [&](auto localVertexIndex) {
-      if constexpr (requires { indexIdSet_->subIndex(element, 0, dim); })
-        return indexIdSet_->subIndex(element, localVertexIndex, dim);
-      else if constexpr (requires { indexIdSet_->subId(element, 0, dim); })
-        return indexIdSet_->subId(element, localVertexIndex, dim);
-    });
     using namespace Dune::Indices;
     auto k = order();
     if ((dim==1) or (k<3))
-      return FaceOrientations<dim>(element.type(), vertexIds);
-    else if ((k==3) and element.type().isTetrahedron())
-      return FaceOrientations<dim>(element.type(), vertexIds, _2);
+      return FaceOrientations<dim>();
     else
-      return FaceOrientations<dim>(element.type(), vertexIds, _2, _1);
+    {
+      // Cache the vertex ids/indices, because this is faster than accessing
+      // them multiple times.
+      auto vertexId = [&](auto i) {
+        if constexpr (requires { indexIdSet_->subIndex(element, 0, dim); })
+          return indexIdSet_->subIndex(element, i, dim);
+        else if constexpr (requires { indexIdSet_->subId(element, 0, dim); })
+          return indexIdSet_->subId(element, i, dim);
+      };
+      using Index = std::decay_t<decltype(vertexId(0))>;
+      auto cachedVertexIds = std::array<Index, Dune::power(2, dim)>{};
+      for(auto i : Dune::range(element.subEntities(dim)))
+        cachedVertexIds[i] = vertexId(i);
+
+      if ((k==3) and element.type().isTetrahedron())
+        return FaceOrientations<dim>(element.type(), cachedVertexIds, _2);
+      else
+        return FaceOrientations<dim>(element.type(), cachedVertexIds, _2, _1);
+    }
   }
 
   /**

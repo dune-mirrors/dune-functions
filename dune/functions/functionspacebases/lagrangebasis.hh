@@ -118,6 +118,23 @@ namespace Experimental {
  * be used for a table lookup of the face DOF permutation required to
  * uniquely identify face DOFs for higher order Lagrange elements.
  *
+ * **Example**
+ *
+ * An example for a quadrilateral face is given in the following picture with local orientation
+ * according to the \ref ReferenceElement on the left and global orientation
+ * given global vertex ids on the right. The red primary vertex and edge
+ * are determined by the vertex with smallest id (here 0) and its neighbor with
+ * smallest id (here 2). To map the global orientation to the local orientation
+ * of this quadrilateral (bit-encoding `1000`) we need one (bit-encoding `0001`)
+ * counter-clockwise * rotation to move the primary vertex to the lower left
+ * and one (bit-encoding `0100`) reflection to properly orient the primary edge.
+ * Hence this quadrilateral corresponds to the automorphisms \f$s^1 r^1\f$
+ * with bit-encodig `1101` and face orientation index 13.
+ *
+ * @image html "face-orientations.svg" "Global orientation of a quadrilateral face"
+ *
+ * **Orientation tables**
+ *
  * The following tables depict all possible face orientations for triangle or
  * quadrilateral 2d-faces. Vertices and edges of the face are both enumerated
  * according to the \ref ReferenceElement.
@@ -141,7 +158,8 @@ namespace Experimental {
  * | 1,0,2             | 1,0,0             | 1->0         | 2         | yes        | \f$s^1 r^2\f$           | no               | 0110         | 6     |
  * | unused            |                   |              | 3         | yes        | \f$s^1 r^3 = s^1 r^0\f$ | no               | 0111         | 7     |
  *
- * Notice that using 4 bits is redundant for a triangle since only 0,1, or 2 rotations
+ * @note
+ * Using 4 bits is redundant for a triangle since only 0,1, or 2 rotations
  * are relevant leading to the unused indices 3 and 7. Similarly only six combinations
  * of edge orientations are possible for triangle
  *
@@ -174,7 +192,8 @@ namespace Experimental {
  * | 1,0,3,2           | 0,0,1,1           | ^            | ^         | ^          | ^             | ^                | ^            | ^     |
  * | 2,0,1,3           | 1,0,1,0           | ^            | ^         | ^          | ^             | ^                | ^            | ^     |
  *
- * Notice that there are always three possible permutations of vertex ids for a
+ * @note
+ * There are always three possible permutations of vertex ids for a
  * quadrilateral that lead to the same primary edge and thus the same orientation.
  * This corresponds to the fact that the dihedral group \f$D_4\f$ of quadrilateral
  * automorphisms is a subgroup of the symmetric group \f$S_4\f$ of all vertex permutations.

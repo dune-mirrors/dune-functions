@@ -3,6 +3,12 @@
 
 import warnings
 
+duneFunctionsLayouts = {"lexicographic": "Lexicographic", "interleaved": "Interleaved"}
+
+def indexMergingStrategy(blocked, layout):
+    return "Dune::Functions::BasisFactory::" + ("Blocked" if blocked else "Flat") + duneFunctionsLayouts[layout]
+
+
 class Tree(object):
     def __init__(self, name, children=None):
         self.name = name
@@ -17,6 +23,14 @@ class Tree(object):
     def __pow__(self, p):
         return Power(self, p)
 
+    def _preBasisTypeName(self, gridViewTypeName):
+        """Return the C++ type name of the pre-basis corresponding to this tree node.
+
+        This is only used internally by ``defaultGlobalBasis``; the base class
+        has no pre-basis and raises an exception.
+        """
+        raise Exception("Unknown type of tree: " + repr(self))
+
 
 class Lagrange(Tree):
     def __init__(self, order):
@@ -25,6 +39,10 @@ class Lagrange(Tree):
 
     def __repr__(self):
         return "Lagrange<" + str(self.order) + ">"
+
+    def _preBasisTypeName(self, gridViewTypeName):
+        """Return the C++ type name of the Lagrange pre-basis of this order on the given grid view."""
+        return "Dune::Functions::LagrangePreBasis< " + gridViewTypeName + " , " + str(self.order) + " >"
 
 
 class DG(Tree):
@@ -39,6 +57,10 @@ class DG(Tree):
         else:
             return "DG<" + str(self.order) + ">^" + str(self.dimRange)
 
+    def _preBasisTypeName(self, gridViewTypeName):
+        """DG spaces are not supported by dune-functions, so this always raises an exception."""
+        raise Exception(repr(self) + " not supported by dune-functions.")
+
 
 class Nedelec(Tree):
     def __init__(self, kind, order):
@@ -49,6 +71,10 @@ class Nedelec(Tree):
     def __repr__(self):
         return "Nedelec<" + str(self.kind) + "," + str(self.order) + ">"
 
+    def _preBasisTypeName(self, gridViewTypeName):
+        """Return the C++ type name of the Nedelec pre-basis of this kind and order on the given grid view."""
+        return "Dune::Functions::NedelecPreBasis< " + gridViewTypeName + ", double, " + str(self.kind) + ", " + str(self.order) + " >"
+
 
 class RaviartThomas(Tree):
     def __init__(self, order):
@@ -57,6 +83,10 @@ class RaviartThomas(Tree):
 
     def __repr__(self):
         return "RaviartThomas<" + str(self.order) + ">"
+
+    def _preBasisTypeName(self, gridViewTypeName):
+        """Return the C++ type name of the Raviart-Thomas pre-basis of this order on the given grid view."""
+        return "Dune::Functions::RaviartThomasPreBasis< " + gridViewTypeName + ", " + str(self.order) + " >"
 
 
 class Composite(Tree):
@@ -69,6 +99,12 @@ class Composite(Tree):
 
     def __repr__(self):
         return "(" + " * ".join(repr(c) for c in self.children) + ")"
+
+    def _preBasisTypeName(self, gridViewTypeName):
+        """Return the C++ type name of the composite pre-basis combining all children on the given grid view."""
+        IMS = indexMergingStrategy(self.blocked, self.layout)
+        ChildPreBases = " , ".join(c._preBasisTypeName(gridViewTypeName) for c in self.children)
+        return "Dune::Functions::CompositePreBasis< " + IMS + " , " + ChildPreBases + " >"
 
 
 class Power(Tree):
@@ -86,3 +122,9 @@ class Power(Tree):
             return repr(self.children[0])
         else:
             return "[" + repr(self.children[0]) + "]^" + str(self.exponent)
+
+    def _preBasisTypeName(self, gridViewTypeName):
+        """Return the C++ type name of the power pre-basis of this exponent over the child on the given grid view."""
+        IMS = indexMergingStrategy(self.blocked, self.layout)
+        ChildPreBasis = self.children[0]._preBasisTypeName(gridViewTypeName)
+        return "Dune::Functions::PowerPreBasis< " + IMS + " , " + ChildPreBasis + " , " + str(self.exponent) + " >"

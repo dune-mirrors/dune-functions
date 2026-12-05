@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cassert>
 #include <concepts>
 #include <cstdint>
 #include <functional>
@@ -101,6 +102,26 @@ namespace Impl {
     for (unsigned int k = 0; k < element.subEntities(dim); ++k)
       ids[k] = idSet.subId(element, k, dim);
     return Dune::Experimental::FaceOrientations<dim>(element.type(), ids, Dune::Indices::_1);
+  }
+
+  // Element-local indices of the vertices (A,B,C) of the quadrilateral face `i` of `element` in
+  // global order: the vertex A with the smallest global id, its neighbor B in the face with
+  // the smaller id, and its other neighbor C (see Experimental::FaceOrientations). The
+  // directions A -> B and A -> C of the face are the directions 0 and 1 of the face orders.
+  template<class IdSet, class Element>
+  std::array<int,3> lobattoOrientedQuadrilateral (const IdSet& idSet, const Element& element, int i)
+  {
+    constexpr int dim = Element::mydimension;
+    const auto& re = referenceElement<double,dim>(element.type());
+    assert(re.type(i,1).isQuadrilateral());
+    std::array<typename IdSet::IdType,4> ids;
+    for (int k = 0; k < 4; ++k)
+      ids[k] = idSet.subId(element, re.subEntity(i,1,k,dim), dim);
+    const int a = int(std::min_element(ids.begin(), ids.end()) - ids.begin());
+    // the neighbors of the face vertex k in the quadrilateral are k^1 and k^2
+    const bool swap = ids[a^2] < ids[a^1];
+    const int b = swap ? a^2 : a^1, c = swap ? a^1 : a^2;
+    return {re.subEntity(i,1,a,dim), re.subEntity(i,1,b,dim), re.subEntity(i,1,c,dim)};
   }
 
 } // end namespace Impl
@@ -330,12 +351,16 @@ private:
  *
  * The orders of the edges and faces are determined by the minimum rule
  * (Šolín et al., Section 3.5.5): the order of a sub-entity is the minimum of the
- * orders of all adjacent elements. For elements with anisotropic orders, only
- * the orders in the directions tangential to the sub-entity are considered.
+ * orders of all adjacent elements. For elements with anisotropic orders, each element
+ * contributes the order of the coordinate direction along which the sub-entity extends.
+ * Quadrilateral faces in 3d have one order for each of their two directions, so the
+ * anisotropic polynomial spaces (e.g. `Q_{p_0,p_1,p_2}` on hexahedra) are spanned on each
+ * element. The two directions of a face are given by its global vertex ids, as for the
+ * orientation of the face functions, so that all adjacent elements agree on them.
  * Optionally, a function `subEntityOrder(element, i, c)` can be given that
  * overrides the order of the `i`th sub-entity of codimension `c` (with
- * `0 < c < dim`) as seen from the element. The minimum over all adjacent elements
- * of these values is used.
+ * `0 < c < dim`) as seen from the element, in all directions of the sub-entity.
+ * The minimum over all adjacent elements of these values is used.
  *
  * \note The minimum rule is evaluated on the local process only. Thus, the basis
  *       is not yet suitable for p-adaptivity on distributed grids.
@@ -395,7 +420,7 @@ public:
   void initializeIndices ()
   {
     constexpr std::uint8_t unset = std::numeric_limits<std::uint8_t>::max();
-    orders_.assign(mapper_.size(), unset);
+    orders_.assign(mapper_.size(), {unset, unset});
     elementOrders_.assign(mapper_.size(), {});
 
     // element orders
@@ -414,17 +439,28 @@ public:
         pe[k] = std::uint8_t(p[k]);
     }
 
-    // minimum rule for the sub-entities
+    // minimum rule for the sub-entities, per oriented direction of quadrilateral faces
+    const auto& idSet = gridView_.grid().globalIdSet();
     for (const auto& e : elements(gridView_)) {
       const auto& re = referenceElement<double,dim>(e.type());
       const auto& pe = elementOrders_[mapper_.index(e)];
       for (int c = 1; c < dim; ++c) {
         for (int i = 0; i < re.size(c); ++i) {
-          unsigned int q = subEntityOrder_ ? subEntityOrder_(e, i, c) : tangentialOrder(e.type(), pe, i, c);
-          if (q < 1 || q > Impl::lobattoMaxOrder)
-            DUNE_THROW(Dune::RangeError, "Lobatto order " << q << " not in the supported range 1,...," << Impl::lobattoMaxOrder);
+          std::array<unsigned int,2> q;
+          if (subEntityOrder_)
+            q.fill(subEntityOrder_(e, i, c));
+          else if (isQuadrilateralFace(re, i, c)) {
+            const auto abc = Impl::lobattoOrientedQuadrilateral(idSet, e, i);
+            q = {tangentialOrder(re, pe, std::array{abc[0], abc[1]}), tangentialOrder(re, pe, std::array{abc[0], abc[2]})};
+          }
+          else
+            q.fill(tangentialOrder(e.type(), pe, i, c));
           auto& ps = orders_[mapper_.subIndex(e, i, c)];
-          ps = std::min(ps, std::uint8_t(q));
+          for (int k = 0; k < 2; ++k) {
+            if (q[k] < 1 || q[k] > Impl::lobattoMaxOrder)
+              DUNE_THROW(Dune::RangeError, "Lobatto order " << q[k] << " not in the supported range 1,...," << Impl::lobattoMaxOrder);
+            ps[k] = std::min(ps[k], std::uint8_t(q[k]));
+          }
         }
       }
     }
@@ -492,16 +528,33 @@ public:
     const auto& pe = elementOrders_[mapper_.index(e)];
     for (int k = 0; k < dim; ++k)
       orders.setInterior(k, pe[k]);
-    for (int c = 1; c < dim; ++c)
-      for (int i = 0; i < re.size(c); ++i)
-        orders.set(i, c, orders_[mapper_.subIndex(e, i, c)]);
+    for (int c = 1; c < dim; ++c) {
+      for (int i = 0; i < re.size(c); ++i) {
+        const auto& ps = orders_[mapper_.subIndex(e, i, c)];
+        if (isQuadrilateralFace(re, i, c)) {
+          orders.set(i, c, 0, ps[0]);
+          orders.set(i, c, 1, ps[1]);
+        }
+        else
+          orders.set(i, c, ps[0]);
+      }
+    }
     return orders;
   }
 
-  //! Polynomial order of the `i`th sub-entity of codimension `0 < c < dim` of the element (after the minimum rule)
-  unsigned int subEntityOrder (const Element& e, int i, int c) const
+  /**
+   * \brief Polynomial order of the `i`th sub-entity of codimension `0 < c < dim` of the element
+   *        in direction `k` (after the minimum rule)
+   *
+   * Quadrilateral faces in 3d have the directions `k = 0,1` from the face vertex with the
+   * smallest global id to its neighbors, ordered by their global ids. All other sub-entities
+   * have a single order.
+   */
+  unsigned int subEntityOrder (const Element& e, int i, int c, unsigned int k = 0) const
   {
-    return orders_[mapper_.subIndex(e, i, c)];
+    const auto& re = referenceElement<double,dim>(e.type());
+    assert(k == 0 || (k == 1 && isQuadrilateralFace(re, i, c)));
+    return orders_[mapper_.subIndex(e, i, c)][isQuadrilateralFace(re, i, c) ? k : 0];
   }
 
   //! Maximal polynomial order over all elements
@@ -548,15 +601,33 @@ private:
   static unsigned int tangentialOrder (GeometryType type, const std::array<std::uint8_t,dim>& pe, int i, int c)
   {
     const auto& re = referenceElement<double,dim>(type);
-    const auto x0 = re.position(re.subEntity(i,c,0,dim), dim);
+    std::vector<int> vertices(re.size(i,c,dim));
+    for (std::size_t k = 0; k < vertices.size(); ++k)
+      vertices[k] = re.subEntity(i,c,k,dim);
+    return tangentialOrder(re, pe, vertices);
+  }
+
+  // The minimum of the orders `pe` in the coordinate directions in which the given element
+  // vertices differ
+  template<class RefElement, class Vertices>
+  static unsigned int tangentialOrder (const RefElement& re, const std::array<std::uint8_t,dim>& pe, const Vertices& vertices)
+  {
+    const auto x0 = re.position(*vertices.begin(), dim);
     unsigned int q = std::numeric_limits<unsigned int>::max();
-    for (int k = 0; k < re.size(i,c,dim); ++k) {
-      const auto xk = re.position(re.subEntity(i,c,k,dim), dim);
+    for (int v : vertices) {
+      const auto xv = re.position(v, dim);
       for (int d = 0; d < dim; ++d)
-        if (xk[d] != x0[d])
+        if (xv[d] != x0[d])
           q = std::min(q, (unsigned int)(pe[d]));
     }
     return q;
+  }
+
+  // Whether the `i`th sub-entity of codim `c` is a quadrilateral face with two directional orders
+  template<class RefElement>
+  static bool isQuadrilateralFace (const RefElement& re, int i, int c)
+  {
+    return dim == 3 && c == 1 && re.type(i,c).isQuadrilateral();
   }
 
   // Number of basis functions associated to the entity with mapper index `idx`
@@ -567,7 +638,7 @@ private:
     else if (c == 0)
       return Impl::lobattoEntitySize(elementType, elementOrders_[idx]);
     else
-      return Impl::lobattoEntitySize(type, orders_[idx]);
+      return Impl::lobattoEntitySize(type, std::array<unsigned int,3>{orders_[idx][0], orders_[idx][1], orders_[idx][0]});
   }
 
   GridView gridView_;
@@ -576,7 +647,7 @@ private:
   SubEntityOrderFunction subEntityOrder_;
 
   std::vector<std::array<std::uint8_t,dim>> elementOrders_;  // indexed by the mapper
-  std::vector<std::uint8_t> orders_;                          // orders of sub-entities with 0 < codim < dim
+  std::vector<std::array<std::uint8_t,2>> orders_;            // orders of sub-entities with 0 < codim < dim, per direction
   std::vector<size_type> offsets_;
   size_type maxNodeSize_ = 0;
 };

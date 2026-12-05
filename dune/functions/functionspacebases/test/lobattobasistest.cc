@@ -336,6 +336,68 @@ void testAdaptiveOrder (TestSuite& testSuite, const GridView& gridView, unsigned
 }
 
 
+// Anisotropic orders `P[d]` per global coordinate direction `d`: the element orders are
+// given per reference direction, which the shuffled grid maps to different global
+// directions. Then the functions `x_0^{a_0} ... x_{dim-1}^{a_{dim-1}}` with `a_d <= P[d]` are
+// reproduced on cubes, which needs the face orders per direction. Prisms (vertical in x_2)
+// use `P[0] = P[1]` in the plane and `P[2]` vertically, simplices the order `simplexOrder`.
+template<class GridView>
+void testAnisotropicReproduction (TestSuite& testSuite, const GridView& gridView,
+                                  const std::array<unsigned int,GridView::dimension>& P,
+                                  unsigned int simplexOrder, std::string name)
+{
+  constexpr int dim = GridView::dimension;
+  using Element = typename GridView::template Codim<0>::Entity;
+
+  auto elementOrder = [&](const Element& e) {
+    std::array<unsigned int,dim> p;
+    if (e.type().isSimplex())
+      p.fill(simplexOrder);
+    else {
+      // the global direction of each reference direction
+      const auto& re = referenceElement(e);
+      const auto J = e.geometry().jacobian(re.position(0,0));
+      for (int k = 0; k < dim; ++k) {
+        int d = 0;
+        for (int dd = 1; dd < dim; ++dd)
+          if (std::abs(J[dd][k]) > std::abs(J[d][k]))
+            d = dd;
+        p[k] = P[d];
+      }
+      if (e.type().isPrism()) {
+        p.fill(P[0]);
+        p[dim-1] = P[dim-1];
+      }
+    }
+    return p;
+  };
+  auto basis = makeBasis(gridView, BasisFactory::lobatto(elementOrder));
+  testSuite.subTest(checkBasis(basis, EnableContinuityCheck()));
+
+  std::string orders;
+  for (int d = 0; d < dim; ++d)
+    orders += (d == 0 ? "(" : ",") + std::to_string(P[d]);
+  orders += ")";
+
+  // a product of polynomials of the maximal orders in each direction, and a product of
+  // the maximal powers in the coordinate directions in the plane on prisms
+  auto f = [&](const FieldVector<double,dim>& x) {
+    double y = 1;
+    for (int d = 0; d < dim; ++d)
+      y *= std::pow(x[d] + 0.3*(d+1), P[d]);
+    return y;
+  };
+  if (P[0] == P[1] && dim == 3) {
+    auto g = [&](const FieldVector<double,dim>& x) {
+      return std::pow(0.4 + x[0] - 0.7*x[1], P[0]) * std::pow(x[dim-1] + 0.2, P[dim-1]);
+    };
+    checkPolynomialInterpolation(testSuite, basis, g, name + " anisotropic reproduction " + orders + " in the plane");
+  }
+  else
+    checkPolynomialInterpolation(testSuite, basis, f, name + " anisotropic reproduction " + orders);
+}
+
+
 int main (int argc, char* argv[])
 {
   Dune::MPIHelper::instance(argc, argv);
@@ -350,6 +412,7 @@ int main (int argc, char* argv[])
     auto grid = createShuffledGrid<UGGrid<2>>(3, [](auto) { return false; });
     testUniformOrder(testSuite, grid->leafGridView(), 5, "quadrilaterals");
     testAdaptiveOrder(testSuite, grid->leafGridView(), 4, "quadrilaterals");
+    testAnisotropicReproduction(testSuite, grid->leafGridView(), {2,4}, 1, "quadrilaterals");
   }
   {
     auto grid = createShuffledGrid<UGGrid<2>>(4, [](auto c) { return c[0] < 2; });
@@ -365,11 +428,15 @@ int main (int argc, char* argv[])
     auto grid = createShuffledGrid<UGGrid<3>>(2, [](auto) { return false; });
     testUniformOrder(testSuite, grid->leafGridView(), 4, "hexahedra");
     testAdaptiveOrder(testSuite, grid->leafGridView(), 3, "hexahedra");
+    testAnisotropicReproduction(testSuite, grid->leafGridView(), {2,3,4}, 1, "hexahedra");
+    testAnisotropicReproduction(testSuite, grid->leafGridView(), {4,1,2}, 1, "hexahedra");
   }
   {
     auto grid = createShuffledGrid<UGGrid<3>>(2, [](auto) { return CellKind::prism; });
     testUniformOrder(testSuite, grid->leafGridView(), 4, "prisms");
     testAdaptiveOrder(testSuite, grid->leafGridView(), 3, "prisms");
+    testAnisotropicReproduction(testSuite, grid->leafGridView(), {2,2,4}, 1, "prisms");
+    testAnisotropicReproduction(testSuite, grid->leafGridView(), {4,4,2}, 1, "prisms");
   }
   {
     // two layers of hexahedra (first column) and prisms, and a layer of tetrahedra above
@@ -388,6 +455,9 @@ int main (int argc, char* argv[])
     testSuite.subTest(t);
     testUniformOrder(testSuite, gridView, 4, "mixed 3d");
     testAdaptiveOrder(testSuite, gridView, 3, "mixed 3d");
+    // tetrahedra need the total degree P_0 + P_2
+    testAnisotropicReproduction(testSuite, gridView, {2,2,3}, 5, "mixed 3d");
+    testAnisotropicReproduction(testSuite, gridView, {3,3,1}, 4, "mixed 3d");
   }
 
   return testSuite.exit();

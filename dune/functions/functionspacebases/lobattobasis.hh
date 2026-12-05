@@ -46,19 +46,41 @@ namespace Impl {
   // Maximal polynomial order supported by the Lobatto local finite elements
   inline constexpr unsigned int lobattoMaxOrder = 19;
 
-  // Number of Lobatto basis functions associated to an entity of the given type
-  // with (isotropic) polynomial order p.
-  inline std::size_t lobattoEntitySize (GeometryType type, unsigned int p)
+  // Whether the Lobatto basis supports elements of the given type
+  inline bool lobattoSupports (GeometryType type)
+  {
+    return type.isCube() || type.isSimplex() || (type.isPrism() && type.dim() == 3);
+  }
+
+  // Number of Lobatto basis functions associated to an entity of the given type with the
+  // polynomial orders `p[k]` per coordinate direction `k` of its reference element. Cubes
+  // use all directions, simplices direction 0, and prisms direction 0 in the plane of the
+  // triangle and direction 2 in the vertical direction.
+  template<class Orders>
+    requires (!std::is_arithmetic_v<Orders>)
+  std::size_t lobattoEntitySize (GeometryType type, const Orders& p)
   {
     const unsigned int m = type.dim();
     if (type.isVertex())
       return 1;
-    else if (type.isCube())
-      return Dune::power(std::size_t(p-1), m);
+    else if (type.isCube()) {
+      std::size_t s = 1;
+      for (unsigned int k = 0; k < m; ++k)
+        s *= p[k] - 1;
+      return s;
+    }
     else if (type.isSimplex())
-      return (p > m) ? Dune::binomial(std::size_t(p-1), std::size_t(m)) : 0;
+      return (p[0] > m) ? Dune::binomial(std::size_t(p[0]-1), std::size_t(m)) : 0;
+    else if (type.isPrism())
+      return (p[0] > 2) ? Dune::binomial(std::size_t(p[0]-1), std::size_t(2)) * (p[2] - 1) : 0;
     else
       DUNE_THROW(Dune::NotImplemented, "Lobatto basis functions on " << type);
+  }
+
+  // Number of Lobatto basis functions associated to an entity with isotropic order p
+  inline std::size_t lobattoEntitySize (GeometryType type, unsigned int p)
+  {
+    return lobattoEntitySize(type, std::array<unsigned int,3>{p, p, p});
   }
 
   // Check that all elements of the grid view are supported by the Lobatto basis
@@ -66,8 +88,8 @@ namespace Impl {
   void checkLobattoElementTypes (const GridView& gridView)
   {
     for (auto type : gridView.indexSet().types(0))
-      if (!type.isCube() && !type.isSimplex())
-        DUNE_THROW(Dune::NotImplemented, "The Lobatto basis is implemented for cube and simplex elements only, not for " << type);
+      if (!lobattoSupports(type))
+        DUNE_THROW(Dune::NotImplemented, "The Lobatto basis is implemented for cube, simplex, and prism elements only, not for " << type);
   }
 
   // Global orientation of the edges and faces of an element induced by the global vertex ids
@@ -110,10 +132,17 @@ class LobattoNode
 
   using CubeFE = LobattoCubeLocalFiniteElement<typename GridView::ctype, R, dim>;
   using SimplexFE = LobattoSimplexLocalFiniteElement<typename GridView::ctype, R, dim>;
+  // Prism elements exist in 3d only. In other dimensions this type is not used.
+  using PrismFE = std::conditional_t<dim == 3, LobattoPrismLocalFiniteElement<typename GridView::ctype, R>, CubeFE>;
 
   using SGT = Capabilities::hasSingleGeometryType<typename GridView::Grid>;
   static constexpr bool hasSingleCubeType = SGT::v && GeometryType(SGT::topologyId, dim).isCube();
   static constexpr bool hasSingleSimplexType = SGT::v && GeometryType(SGT::topologyId, dim).isSimplex();
+  static constexpr bool hasSinglePrismType = dim == 3 && SGT::v && GeometryType(SGT::topologyId, dim).isPrism();
+
+  using MixedFE = std::conditional_t<dim == 3,
+    LocalFiniteElementVariant<CubeFE, SimplexFE, PrismFE>,
+    LocalFiniteElementVariant<CubeFE, SimplexFE>>;
 
 public:
   using size_type = std::size_t;
@@ -122,7 +151,7 @@ public:
   //! The local finite element type
   using FiniteElement = std::conditional_t<hasSingleCubeType, CubeFE,
                         std::conditional_t<hasSingleSimplexType, SimplexFE,
-                          LocalFiniteElementVariant<CubeFE, SimplexFE>>>;
+                        std::conditional_t<hasSinglePrismType, PrismFE, MixedFE>>>;
 
   explicit LobattoNode (const PB& preBasis)
     : preBasis_(&preBasis)
@@ -150,8 +179,10 @@ public:
       setFiniteElement(cubeCache_, orders, orientations);
     else if (e.type().isSimplex())
       setFiniteElement(simplexCache_, orders, orientations);
+    else if (dim == 3 && e.type().isPrism())
+      setFiniteElement(prismCache_, orders, orientations);
     else
-      DUNE_THROW(Dune::NotImplemented, "The Lobatto basis is implemented for cube and simplex elements only, not for " << e.type());
+      DUNE_THROW(Dune::NotImplemented, "The Lobatto basis is implemented for cube, simplex, and prism elements only, not for " << e.type());
     this->setSize(finiteElement_->size());
   }
 
@@ -178,6 +209,7 @@ private:
   // Finite elements with default orientation for all orders used so far
   std::map<Orders, CubeFE> cubeCache_;
   std::map<Orders, SimplexFE> simplexCache_;
+  std::map<Orders, PrismFE> prismCache_;
 };
 
 
@@ -192,7 +224,7 @@ private:
  * \ingroup FunctionSpaceBasesImplementations
  *
  * A continuous basis of hierarchic Lobatto shape functions of order `p` on grids
- * with simplex and cube elements, following
+ * with simplex, cube, and prism elements, following
  *
  *   P. Šolín, K. Segeth, I. Doležel: "Higher-Order Finite Element Methods",
  *   Chapman & Hall/CRC, 2004.
@@ -217,7 +249,7 @@ class LobattoPreBasis
   static Dune::MCMGLayout dofLayout (unsigned int p)
   {
     return [p](Dune::GeometryType type, int) -> std::size_t {
-      return (type.isCube() || type.isSimplex()) ? Impl::lobattoEntitySize(type, p) : 0;
+      return Impl::lobattoSupports(type) ? Impl::lobattoEntitySize(type, p) : 0;
     };
   }
 
@@ -290,13 +322,15 @@ private:
  *
  * The polynomial order of each element is given by a user-provided function
  * `elementOrder(element)` that returns either a single order or an array of orders
- * for the coordinate directions (anisotropic orders are supported on cube elements
- * only). This function is evaluated whenever the indices are initialized, i.e.,
- * on construction of the global basis and on `update()`.
+ * for the coordinate directions of the reference element. Cube elements may have a
+ * different order in each direction. Prism elements may have a different order in the
+ * vertical direction (the last one); the orders in the plane of the triangle must be
+ * equal. Simplex elements have a single order. This function is evaluated whenever the
+ * indices are initialized, i.e., on construction of the global basis and on `update()`.
  *
  * The orders of the edges and faces are determined by the minimum rule
  * (Šolín et al., Section 3.5.5): the order of a sub-entity is the minimum of the
- * orders of all adjacent elements. For cube elements with anisotropic orders, only
+ * orders of all adjacent elements. For elements with anisotropic orders, only
  * the orders in the directions tangential to the sub-entity are considered.
  * Optionally, a function `subEntityOrder(element, i, c)` can be given that
  * overrides the order of the `i`th sub-entity of codimension `c` (with
@@ -372,6 +406,8 @@ public:
           DUNE_THROW(Dune::RangeError, "Lobatto order " << p[k] << " not in the supported range 1,...," << Impl::lobattoMaxOrder);
         if (e.type().isSimplex() && p[k] != p[0])
           DUNE_THROW(Dune::NotImplemented, "Anisotropic orders on simplex elements");
+        if (e.type().isPrism() && k < dim-1 && p[k] != p[0])
+          DUNE_THROW(Dune::NotImplemented, "Different orders in the plane of the triangle of a prism element");
       }
       auto& pe = elementOrders_[mapper_.index(e)];
       for (int k = 0; k < dim; ++k)
@@ -506,11 +542,11 @@ private:
   }
 
   // Order of the `i`th sub-entity of codim `c` induced by the element orders `pe`:
-  // the minimum of the orders in the tangential directions of the sub-entity.
+  // the minimum of the orders in the coordinate directions along which the sub-entity
+  // extends. (Simplex elements have equal orders in all directions, prism elements equal
+  // orders in the plane of the triangle.)
   static unsigned int tangentialOrder (GeometryType type, const std::array<std::uint8_t,dim>& pe, int i, int c)
   {
-    if (!type.isCube())
-      return pe[0];
     const auto& re = referenceElement<double,dim>(type);
     const auto x0 = re.position(re.subEntity(i,c,0,dim), dim);
     unsigned int q = std::numeric_limits<unsigned int>::max();
@@ -528,16 +564,8 @@ private:
   {
     if (c == dim)
       return 1;
-    else if (c == 0) {
-      const auto& pe = elementOrders_[idx];
-      if (elementType.isCube()) {
-        size_type s = 1;
-        for (int k = 0; k < dim; ++k)
-          s *= pe[k] - 1;
-        return s;
-      }
-      return Impl::lobattoEntitySize(type, pe[0]);
-    }
+    else if (c == 0)
+      return Impl::lobattoEntitySize(elementType, elementOrders_[idx]);
     else
       return Impl::lobattoEntitySize(type, orders_[idx]);
   }

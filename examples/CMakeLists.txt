@@ -28,3 +28,8 @@ add_executable("poisson-mfem" poisson-mfem.cc)
 target_link_libraries(poisson-mfem PRIVATE Dune::Functions)
 set_property(TARGET poisson-mfem PROPERTY EXCLUDE_FROM_ALL 1)
 add_dependencies(build_examples poisson-mfem)
+
+add_executable("helmholtz-lobatto" helmholtz-lobatto.cc)
+target_link_libraries(helmholtz-lobatto PRIVATE Dune::Functions)
+set_property(TARGET helmholtz-lobatto PROPERTY EXCLUDE_FROM_ALL 1)
+add_dependencies(build_examples helmholtz-lobatto)

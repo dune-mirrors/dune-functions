@@ -120,10 +120,22 @@ public:
   template<class Node, class It>
   It indices(const Node& node, It it) const
   {
-    for(const auto& globalIndex : subIndexRange(mapper_, node.element(), node.finiteElement().localCoefficients()))
+    // The DOFs of a sub-entity are usually consecutive. Compute the index of the
+    // sub-entity only once for each run of DOFs on the same sub-entity.
+    const auto& element = node.element();
+    const auto& localCoefficients = node.finiteElement().localCoefficients();
+    unsigned int subEntity = 0, codim = GV::dimension + 1;
+    size_type subEntityIndex = 0;
+    for (std::size_t i = 0; i < localCoefficients.size(); ++i, ++it)
     {
-      *it = {{ (size_type)globalIndex }};
-      ++it;
+      const auto& localKey = localCoefficients.localKey(i);
+      if (localKey.subEntity() != subEntity || localKey.codim() != codim)
+      {
+        subEntity = localKey.subEntity();
+        codim = localKey.codim();
+        subEntityIndex = mapper_.subIndex(element, subEntity, codim);
+      }
+      *it = {{ subEntityIndex + localKey.index() }};
     }
     return it;
   }

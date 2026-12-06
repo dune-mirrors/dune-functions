@@ -59,6 +59,9 @@ namespace Dune::Functions::Experimental {
     //! Number of quadrature points
     std::size_t points () const { return points_; }
 
+    //! Memory of the stored values in bytes
+    std::size_t memory () const { return data_.size() * sizeof(T); }
+
     //! Number of functions per point
     std::size_t functions () const { return functions_; }
 
@@ -66,6 +69,14 @@ namespace Dune::Functions::Experimental {
     std::span<const T> operator[] (std::size_t q) const
     {
       return {data_.data() + q*functions_, functions_};
+    }
+
+    //! Change the shape, keeping the allocated memory; the values are unspecified afterwards
+    void reshape (std::size_t points, std::size_t functions)
+    {
+      points_ = points;
+      functions_ = functions;
+      data_.resize(points * functions);
     }
 
     //! Mutable access to the values at the quadrature point `q`
@@ -179,6 +190,16 @@ namespace Dune::Functions::Experimental {
       return entries_.size();
     }
 
+    //! Memory of the stored tables in bytes
+    std::size_t memory () const
+    {
+      std::lock_guard lock(mutex_);
+      std::size_t bytes = 0;
+      for (const auto& [key, entry] : entries_)
+        bytes += entry.values.memory() + entry.jacobians.memory();
+      return bytes;
+    }
+
   private:
     Entry& findOrInsert (const Key& key)
     {
@@ -262,6 +283,17 @@ namespace Dune::Functions::Experimental {
     //! Number of stored element tables (values and Jacobians)
     std::size_t size () const { return values_.tables.size() + jacobians_.tables.size(); }
 
+    //! Memory of the stored element tables in bytes (without the block store)
+    std::size_t memory () const
+    {
+      std::size_t bytes = 0;
+      for (const auto& [key, table] : values_.tables)
+        bytes += table.memory();
+      for (const auto& [key, table] : jacobians_.tables)
+        bytes += table.memory();
+      return bytes;
+    }
+
   private:
     struct Key
     {
@@ -281,10 +313,31 @@ namespace Dune::Functions::Experimental {
       }
     };
 
+    // Key of a sub-entity table in the per-thread map of block pointers
+    struct BlockKey
+    {
+      Dune::Impl::LobattoEntityKey entity;
+      const void* rule;
+
+      bool operator== (const BlockKey&) const = default;
+    };
+
+    struct BlockKeyHash
+    {
+      std::size_t operator() (const BlockKey& key) const noexcept
+      {
+        std::size_t seed = std::hash<Dune::Impl::LobattoEntityKey>{}(key.entity);
+        Dune::Impl::lobattoHashCombine(seed, std::hash<const void*>{}(key.rule));
+        return seed;
+      }
+    };
+
     template<class T>
     struct Tables
     {
       std::unordered_map<Key, LobattoQuadratureTable<T>, KeyHash> tables;
+      // the shared sub-entity tables used so far, without locking the block store
+      std::unordered_map<BlockKey, const LobattoQuadratureTable<T>*, BlockKeyHash> blocks;
       LobattoQuadratureTable<T> scratch;
     };
 
@@ -299,16 +352,23 @@ namespace Dune::Functions::Experimental {
         }
         ++misses_;
         const auto& basis = lfe.localBasis();
-        LobattoQuadratureTable<T> result(rule.size(), basis.size());
+        const bool store = tables.tables.size() < maxElementTables_;
+        LobattoQuadratureTable<T> stored;
+        LobattoQuadratureTable<T>& result = store ? stored : tables.scratch;
+        result.reshape(rule.size(), basis.size());
+
+        // every shape function belongs to exactly one sub-entity, so the blocks fill the table
         const auto& entities = basis.data().entities;
         for (std::size_t e = 0; e < entities.size(); ++e) {
-          const auto& block = store_->template get<T>(basis, e, rule);
+          auto [it, inserted] = tables.blocks.try_emplace(BlockKey{basis.entityKey(e), &rule}, nullptr);
+          if (inserted)
+            it->second = &store_->template get<T>(basis, e, rule);
+          const auto& block = *it->second;
           for (std::size_t q = 0; q < rule.size(); ++q)
             std::copy(block[q].begin(), block[q].end(), result.row(q).begin() + entities[e].offset);
         }
-        if (tables.tables.size() < maxElementTables_)
-          return tables.tables.emplace(key, std::move(result)).first->second;
-        tables.scratch = std::move(result);
+        if (store)
+          return tables.tables.emplace(key, std::move(stored)).first->second;
         return tables.scratch;
       });
     }

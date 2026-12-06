@@ -571,10 +571,18 @@ public:
   template<class Node, class It>
   It indices (const Node& node, It it) const
   {
+    // The DOFs of a sub-entity are consecutive: compute the offset once per sub-entity
     const auto& localCoefficients = node.finiteElement().localCoefficients();
+    unsigned int subEntity = 0, codim = dim + 1;
+    size_type offset = 0;
     for (size_type i = 0; i < localCoefficients.size(); ++i, ++it) {
       const auto& localKey = localCoefficients.localKey(i);
-      *it = {{ offsets_[mapper_.subIndex(node.element(), localKey.subEntity(), localKey.codim())] + localKey.index() }};
+      if (localKey.subEntity() != subEntity || localKey.codim() != codim) {
+        subEntity = localKey.subEntity();
+        codim = localKey.codim();
+        offset = offsets_[mapper_.subIndex(node.element(), subEntity, codim)];
+      }
+      *it = {{ offset + localKey.index() }};
     }
     return it;
   }

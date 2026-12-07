@@ -34,6 +34,7 @@
 #include <dune/functions/functionspacebases/nodes.hh>
 #include <dune/functions/functionspacebases/defaultglobalbasis.hh>
 #include <dune/functions/functionspacebases/leafprebasismixin.hh>
+#include <dune/functions/functionspacebases/mapper.hh>
 
 #include <dune/grid/common/capabilities.hh>
 
@@ -870,12 +871,14 @@ public:
       return it;
     }
 
+    auto localMapper = mapper_.localMapper(element);
+
     // Precompute orientations of all faces
     auto faceOrientations = faceDOFPermutation_.computeFaceOrientations(element);
     for(auto localIndex : Dune::range(localCoefficients.size()))
     {
       auto localKey = localCoefficients.localKey(localIndex);
-      auto globalIndex = mapper_.subIndex(element, localKey.subEntity(), localKey.codim());
+      auto globalIndex = localMapper.subIndex(localKey.subEntity(), localKey.codim());
       globalIndex += faceDOFPermutation_.permuteFaceDOF(localKey, faceOrientations);
       *it = {{ (size_type)(globalIndex) }};
       ++it;
@@ -895,7 +898,7 @@ protected:
   // Run-time order, only valid if k<0
   unsigned int order_;
 
-  Dune::MultipleCodimMultipleGeomTypeMapper<GridView> mapper_;
+  Dune::Functions::Mapper<GridView> mapper_;
   FaceDOFPermutation faceDOFPermutation_;
 };
 

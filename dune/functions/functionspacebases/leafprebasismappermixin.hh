@@ -7,13 +7,19 @@
 #ifndef DUNE_FUNCTIONS_FUNCTIONSPACEBASES_LEAFPREBASISMAPPERMIXIN_HH
 #define DUNE_FUNCTIONS_FUNCTIONSPACEBASES_LEAFPREBASISMAPPERMIXIN_HH
 
+#include <array>
+#include <cstddef>
+#include <vector>
+
 #include <dune/common/rangeutilities.hh>
 
-#include <dune/functions/functionspacebases/leafprebasismixin.hh>
-
 #include <dune/geometry/referenceelements.hh>
+#include <dune/geometry/typeindex.hh>
 
 #include <dune/grid/common/mcmgmapper.hh>
+
+#include <dune/functions/functionspacebases/leafprebasismixin.hh>
+#include <dune/functions/functionspacebases/mapper.hh>
 
 
 
@@ -120,9 +126,12 @@ public:
   template<class Node, class It>
   It indices(const Node& node, It it) const
   {
-    for(const auto& globalIndex : subIndexRange(mapper_, node.element(), node.finiteElement().localCoefficients()))
+    auto localMapper = mapper_.localMapper(node.element());
+    const auto& localCoefficients = node.finiteElement().localCoefficients();
+    for(auto localIndex : Dune::range(localCoefficients.size()))
     {
-      *it = {{ (size_type)globalIndex }};
+      const auto& localKey = localCoefficients.localKey(localIndex);
+      *it = {{ (size_type)(localMapper.subIndex(localKey.subEntity(), localKey.codim()) + localKey.index()) }};
       ++it;
     }
     return it;
@@ -130,7 +139,7 @@ public:
 
 protected:
   GridView gridView_;
-  Dune::MultipleCodimMultipleGeomTypeMapper<GridView> mapper_;
+  Dune::Functions::Mapper<GridView> mapper_;
   std::size_t maxNodeSize_;
 };
 

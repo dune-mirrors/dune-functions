@@ -57,6 +57,10 @@ dune_add_test(SOURCES refinedlagrangebasistest.cc
               CMAKE_GUARD Alberta_FOUND)
 add_dune_alberta_flags(refinedlagrangebasistest WORLDDIM 2)
 
+add_executable("benchmark-bind" benchmark-bind.cc)
+target_link_libraries(benchmark-bind PRIVATE Dune::Functions)
+set_property(TARGET benchmark-bind PROPERTY EXCLUDE_FROM_ALL 1)
+
 install(
   FILES
   basistest.hh

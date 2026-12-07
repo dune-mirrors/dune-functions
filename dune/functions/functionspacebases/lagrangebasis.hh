@@ -293,6 +293,7 @@ class FaceOrientations
   // the vertex comparisons needed to deduce face orientation.
   // The indices are with respect to the full element comparison
   // list.
+  // A generator for the lookup tables can be found in the faceorientationtest.cc.
 
   struct TriangleFaceInfo
   {

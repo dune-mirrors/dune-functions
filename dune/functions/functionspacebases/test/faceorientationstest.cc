@@ -11,6 +11,7 @@
 #include <bitset>
 #include <cstddef>
 #include <iostream>
+#include <iomanip>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -134,9 +135,134 @@ Dune::TestSuite testFaceOrientations(Dune::GeometryType geometryType)
 
 
 
+// Generate the lookup table for orientations of n vertices.
+// For any permutation of n vertex ids
+// and a list of m vertex id comparisons
+// this computes a lookup table with 2^m entries.
+// The lookup index is a binary representation of the m
+// comparison results for each permutation.
+// The table entry at this index encodes the automorphisms
+// to map the vertex id permutation to the canonical vertex
+// order. Only n=3 and 4 are supported.
+// The canonical order is defined by the ccToDune list which
+// maps a counter clockwise vertex order to the canonical order.
+template<class C, std::size_t m, class I, std::size_t n>
+constexpr auto generateLookupTable(std::array<C, m> comp, std::array<I, n> ccToDune)
+{
+  // Initialize table
+  auto lookupTable = std::array<std::size_t, (1 << m) >();
+
+  // Initialize identity permutation
+  auto ids = std::array<int, n>{};
+  for(auto i: Dune::range(n))
+    ids[i] = i;
+
+  // Loop over all permutations of the triangle vertex ids
+  do
+  {
+    // Find index i_min of vertex with smallest id
+    std::size_t i_min = n-1;
+    for(auto i: Dune::range(n-1))
+      if (ids[ccToDune[i]] < ids[ccToDune[i_min]])
+        i_min = i;
+
+    // Counter clockwise rotations to map i_min to 0
+    std::size_t rotations = (n - i_min) % n;
+
+    // Possibly reflect to map the neighbor of i_min with smallest id to 1.
+    bool reflection = ids[ccToDune[(i_min + n - 1) % n]] < ids[ccToDune[(i_min + 1) % n]];
+
+    bool isQuadrilateral = (n == 4);
+
+    // Compute face orientation index from rotation, reflection, and isQuadrilateral flag
+    std::size_t orientation = (isQuadrilateral << 3) | (reflection << 2) | rotations;
+
+    // Now compute the comparison results for the permutation
+    // and use its binary representation as lookup index.
+    std::size_t comparisonResults = 0;
+    for(auto i: Dune::range(comp.size()))
+      comparisonResults += (ids[comp[i][1]] < ids[comp[i][0]]) << i;
+
+    lookupTable[comparisonResults] = orientation;
+  }
+  while (std::next_permutation(ids.begin(), ids.end()));
+
+  return lookupTable;
+}
+
+
+
+// Generate the lookup table for triangle orientations.
+// For a given list of vertex ids, this table uses a binary
+// representation of vertex id comparison results along the edges
+// as lookup index and maps this index to the
+// face orientation index which encodes the automorphis to
+// map the vertex id permutation to the vertex order in the
+// reference element.
+constexpr auto generateTriangleLookupTable()
+{
+  // List of vertex id comparisons needed for the triangle
+  auto comp = std::array<std::array<std::size_t, 2>, 3>{{
+    {0, 1}, // Edge 0
+    {0, 2}, // Edge 1
+    {1, 2}  // Edge 2
+  }};
+
+  // Translation from counter-clockwise vertex numbering to reference element vertex numbering.
+  // For the triangle this happens to be the identity.
+  auto ccToDune = std::array<std::size_t, 3>{0, 1, 2};
+
+  return generateLookupTable(comp, ccToDune);
+}
+
+
+
+// Generate th lookup tables for quadrilateral orientations.
+// For a given list of vertex ids, this table uses a binary
+// representation of vertex id comparison results along the edges
+// and diagonals as lookup index and maps this index to the
+// face orientation index which encodes the automorphis to
+// map the vertex id permutation to the vertex order in the
+// reference element.
+constexpr auto generateQuadrilateralLookupTable()
+{
+  // List of vertex id comparisons needed for the quadrilateral
+  auto comp = std::array<std::array<std::size_t, 2>, 6>{{
+    {0, 2}, // Edge 0
+    {1, 3}, // Edge 1
+    {0, 1}, // Edge 2
+    {2, 3}, // Edge 3
+    {2, 1}, // Diagonal north-west to south-east
+    {3, 0}  // Diagonal north-east to south-west
+  }};
+
+  // Translation from counter-clockwise vertex numbering to reference element vertex numbering
+  auto ccToDune = std::array<std::size_t, 4>{0, 1, 3, 2};
+
+  return generateLookupTable(comp, ccToDune);
+}
+
+
+
 int main (int argc, char* argv[])
 {
   Dune::MPIHelper::instance(argc, argv);
+
+  {
+    constexpr auto table = generateTriangleLookupTable();
+    std::cout << "Lookup table for triangle orientations:\n{\n";
+    for(auto i : Dune::range(table.size()))
+      std::cout << std::setw(2) << table[i] << (i<(table.size()-1) ? ", " : "") << (i%8==7 ? "\n" : "" );
+    std::cout << "}" << std::endl;
+  }
+
+  {
+    constexpr auto table = generateQuadrilateralLookupTable();
+    std::cout << "Lookup table for quadrilateral orientations:\n{\n";
+    for(auto i : Dune::range(table.size()))
+      std::cout << std::setw(2) << table[i] << (i<(table.size()-1) ? ", " : "") << (i%8==7 ? "\n" : "" );
+    std::cout << "}" << std::endl;
+  }
 
   Dune::TestSuite test;
 
